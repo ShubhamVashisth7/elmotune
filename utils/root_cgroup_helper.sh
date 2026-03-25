@@ -16,15 +16,13 @@ case $ACTION in
             echo "Owned by $OWNER, not root or $USERNAME"
             exit 1
         else
-            sudo sh -c "chown $USERNAME:$USERNAME '$CGROUP_PATH'"
+            USER_ID=$(id -u $USERNAME)
+            GROUP_ID=$(id -g $USERNAME)
+            sudo sh -c "chown $USER_ID:$GROUP_ID '$CGROUP_PATH'"
         fi
         ;;
     "write")
-        if [[ $CGROUP_PATH == *"cgroup.procs"* ]]; then
-            sudo sh -c "echo $VALUE > $CGROUP_PATH"
-        else
-            echo $VALUE > $CGROUP_PATH
-        fi
+        sudo sh -c "echo $VALUE > $CGROUP_PATH"
         ;;
     *)
         exit 1

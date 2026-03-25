@@ -1,6 +1,7 @@
 import os
 import json
 import getpass
+import csv
 from datetime import datetime
 from collections import defaultdict
 from deepdiff import DeepDiff
@@ -42,9 +43,152 @@ def log_gpt_response(prompt, response):
         f.write(json.dumps(prompt, indent=4) + "\n\n")
         f.write("Response:\n")
         f.write(response + "\n")
+    
+    # Print prompt to console
+    print("\n" + "="*80)
+    print("[GPT] PROMPT SENT TO LLM:")
+    print("="*80)
+    if isinstance(prompt, list):
+        for i, msg in enumerate(prompt):
+            if isinstance(msg, dict):
+                print(f"\n[{i}] Role: {msg.get('role', 'N/A')}")
+                print(f"    Content: {msg.get('content', 'N/A')[:200]}..." if len(str(msg.get('content', ''))) > 200 else f"    Content: {msg.get('content', 'N/A')}")
+            else:
+                print(f"\n[{i}] {str(msg)[:200]}..." if len(str(msg)) > 200 else f"[{i}] {str(msg)}")
+    else:
+        print(json.dumps(prompt, indent=2)[:1000])
+    
+    # Print raw response to console
+    print("\n" + "="*80)
+    print("[GPT] RAW RESPONSE FROM LLM:")
+    print("="*80)
+    print(response)
+    print("="*80 + "\n")
 
 
-# STORE FILE UTILS
+# RECOMMENDATION TABLE PRINTER
+def print_recommendations_table(changed_value_dict, iteration_num=None):
+    '''
+    Print LSM configuration recommendations as a formatted table
+    
+    Parameters:
+    - changed_value_dict (dict): Dictionary containing recommended parameter changes
+    - iteration_num (int, optional): Iteration number for context
+    
+    Returns:
+    - None
+    '''
+    if not changed_value_dict:
+        print("[REC] No recommendations generated")
+        return
+    
+    # Create header
+    header = "="*80
+    if iteration_num is not None:
+        title = f"LSM Configuration Recommendations - Iteration {iteration_num}"
+    else:
+        title = "LSM Configuration Recommendations"
+    
+    print("\n" + header)
+    print(f"[REC] {title}")
+    print(header)
+    
+    # Create column headers
+    col_width = 40
+    print(f"{'Parameter':<{col_width}} | {'Recommended Value':<{col_width-2}}")
+    print("-" * 80)
+    
+    # Print each recommendation
+    for param, value in sorted(changed_value_dict.items()):
+        print(f"{param:<{col_width}} | {str(value):<{col_width-2}}")
+    
+    print(header + "\n")
+    
+    # Also log to file
+    log_update(f"[REC] Generated {len(changed_value_dict)} recommendations")
+
+
+
+# CSV LOGGING FOR PERFORMANCE TRACKING  
+def log_run_to_csv(output_folder, iteration=None, fine_tune_iter=None, throughput=None, 
+                   avg_cpu=None, avg_memory=None, config_dict=None, reasoning=""):
+    '''
+    Log benchmark run results to CSV for performance tracking and analysis
+    
+    Parameters:
+    - output_folder (str): Output directory path
+    - iteration (int): Main iteration number
+    - fine_tune_iter (int): Fine-tuning iteration number (None if not fine-tuning)
+    - throughput (float): Throughput in ops/sec
+    - avg_cpu (float): Average CPU usage percentage
+    - avg_memory (float): Average memory usage percentage
+    - config_dict (dict): Dictionary of configuration parameters
+    - reasoning (str): Reasoning for this configuration
+    
+    Returns:
+    - None
+    '''
+    csv_path = f"{output_folder}/performance_log.csv"
+    
+    # Create config string from dict
+    if isinstance(config_dict, dict):
+        # Convert options dict to command-line format: --key=value --key=value
+        config_str = " ".join([f"--{k}={v}" for k, v in sorted(config_dict.items())])
+    elif isinstance(config_dict, str):
+        config_str = config_dict
+    else:
+        config_str = ""
+    
+    # Prepare run ID
+    if fine_tune_iter is not None:
+        run_id = f"iter_{iteration}_finetune_{fine_tune_iter}"
+    elif iteration is not None:
+        run_id = f"iter_{iteration}"
+    else:
+        run_id = "baseline"
+    
+    # Create or append to CSV
+    file_exists = os.path.exists(csv_path)
+    
+    try:
+        with open(csv_path, 'a', newline='') as f:
+            writer = csv.writer(f)
+            
+            # Write header if file doesn't exist
+            if not file_exists:
+                writer.writerow([
+                    'timestamp',
+                    'run_id',
+                    'iteration',
+                    'fine_tune_iter',
+                    'throughput_ops_per_sec',
+                    'avg_cpu_percent',
+                    'avg_memory_percent',
+                    'config_string',
+                    'reasoning'
+                ])
+            
+            # Write data row
+            writer.writerow([
+                datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                run_id,
+                iteration if iteration is not None else "",
+                fine_tune_iter if fine_tune_iter is not None else "",
+                throughput if throughput is not None else "",
+                avg_cpu if avg_cpu is not None else "",
+                avg_memory if avg_memory is not None else "",
+                config_str,
+                reasoning[:100] if reasoning else ""  # Truncate reasoning to 100 chars
+            ])
+        
+        log_update(f"[LOG] Recorded run to CSV: {run_id} - throughput={throughput} ops/sec")
+        
+    except Exception as e:
+        log_update(f"[LOG] Error writing to CSV: {e}")
+        print(f"[LOG] Error writing to CSV: {e}")
+
+
+
 def store_db_bench_output(output_folder_name, output_file_name,
                           benchmark_results, options_file, reasoning, changed_value_dict):
     '''

@@ -12,20 +12,20 @@ from langchain.chains import create_retrieval_chain
 
 # Environment variables
 spec_client = OpenAI(
-    api_key=os.getenv("OPENAI_API_KEY"),
+    api_key=os.getenv("GROQ_API_KEY"),
+    base_url="https://api.groq.com/openai/v1",
 )
 
 client = OpenAI(
-    api_key=os.getenv("OPENAI_API_KEY"),
+    api_key=os.getenv("GROQ_API_KEY"),
+    base_url="https://api.groq.com/openai/v1",
 )
 
-if 'llama' in LLM_MODEL:
-    client = OpenAI(
-        api_key=os.getenv("HUGGING_FACE_KEY"),
-        base_url = "https://api-inference.huggingface.co/v1/",
-    )
-
-embeddings = OpenAIEmbeddings(model=EMBEDDING_MODEL)
+# Only initialize embeddings if RAG is enabled (requires OpenAI key)
+if RAG:
+    embeddings = OpenAIEmbeddings(model=EMBEDDING_MODEL)
+else:
+    embeddings = None
 
 def request_gpt_rag(system_content, user_contents, assistant_content, temperature):
     '''
@@ -49,7 +49,9 @@ def request_gpt_rag(system_content, user_contents, assistant_content, temperatur
     # Create LLM and RAG chains
     llm = ChatOpenAI(
         model=LLM_MODEL, 
-        temperature=temperature
+        temperature=temperature,
+        api_key=os.getenv("GROQ_API_KEY"),
+        base_url="https://api.groq.com/openai/v1",
     )
 
     # Separate User content
@@ -87,6 +89,13 @@ def request_gpt_rag(system_content, user_contents, assistant_content, temperatur
     }
     response = rag_chain.invoke(inputs)
     answer = response.get("answer", "")
+    
+    # Print raw response before parsing
+    print("\n" + "="*80)
+    print("[GPT] RAW RESPONSE FROM RAG (before parsing):")
+    print("="*80)
+    print(answer)
+    print("="*80 + "\n")
     
     # Use for Logging the request 
     messages = [("system", system_content)]
@@ -134,7 +143,9 @@ def request_gpt(system_content, user_contents, assistant_content, temperature):
     if RAG:
         return request_gpt_rag(system_content, user_contents, assistant_content, temperature)
 
-    messages = [{"role": "user", "content": system_content}]
+    messages = []
+    if system_content is not None:
+        messages.append({"role": "user", "content": system_content})
 
     if assistant_content:
         for i in range(max(len(user_contents), len(assistant_content))):
@@ -164,6 +175,14 @@ def request_gpt(system_content, user_contents, assistant_content, temperature):
 
     # Extract the assistant's reply
     assistant_reply = completion.choices[0].message.content
+    
+    # Print raw response before parsing
+    print("\n" + "="*80)
+    print("[GPT] RAW RESPONSE FROM GROQ (before parsing):")
+    print("="*80)
+    print(assistant_reply)
+    print("="*80 + "\n")
+    
     matches = re.match("([\s\S]*)```([\s\S]*)```([\s\S]*)", assistant_reply)
 
     # Log the request and response
@@ -245,6 +264,39 @@ def request_gpt_with_structured_output(system_content, user_contents, assistant_
             messages.append({"role": "user", "content": content})
 
     we_did_not_specify_stop_tokens = True
+    
+    # Check if we're using Groq (doesn't support structured output)
+    if "groq.com" in str(client.base_url):
+        print(f"[GPTR] Groq detected, parsing options directly (no second API call needed)")
+        
+        # Extract options text from user_contents (which contains the options to parse)
+        options_text = user_contents[0] if user_contents else ""
+        
+        if not options_text:
+            raise Exception("No options text provided to parse")
+        
+        # Parse key=value pairs from the options text
+        gpt_output_dict = {}
+        for line in options_text.split('\n'):
+            line = line.strip()
+            if '=' in line and not line.startswith('#'):
+                parts = line.split('=', 1)
+                if len(parts) == 2:
+                    key = parts[0].strip().strip('--')
+                    value = parts[1].strip().split('#')[0].strip()
+                    if key and value:
+                        gpt_output_dict[key] = value
+        
+        # Create a simple object that mimics the Pydantic response
+        class FallbackResponse:
+            def __init__(self, data_dict):
+                self.data = data_dict
+            
+            def model_dump(self):
+                return self.data
+        
+        return FallbackResponse(gpt_output_dict)
+    
     try:
         response = spec_client.beta.chat.completions.parse(
             model="gpt-4o-mini-2024-07-18",
@@ -259,8 +311,43 @@ def request_gpt_with_structured_output(system_content, user_contents, assistant_
             raise Exception(f"The OpenAI safety system refused the request and generated a refusal instead. response.choices[0].message.refusal")
         if response.choices[0].finish_reason == "content_filter":
             raise Exception("The model's output included restricted content, so the generation of JSON was halted and may be partial")
+        
+        return response.choices[0].message.parsed
     except Exception as e:
-        print(e)
-        raise e
-    
-    return response.choices[0].message.parsed
+        # Fallback to regular request parsing
+        print(f"[GPTR] Structured output failed, falling back to regex parsing: {e}")
+        
+        # Build properly formatted messages for fallback request
+        fallback_user_content = user_contents[0] if user_contents else system_content
+        fallback_assistant_content = assistant_content
+        fallback_system_content = system_content if system_content and system_content != fallback_user_content else None
+        
+        response_text = request_gpt(fallback_system_content, [fallback_user_content] if fallback_user_content else [], fallback_assistant_content, temperature)
+        
+        if response_text is None:
+            print(f"[GPTR] Error: {e}")
+            raise Exception("Failed to get valid response from GPT")
+        
+        # Extract options dict from response text
+        code_content = response_text.group(2) if hasattr(response_text, 'group') else str(response_text)
+        
+        # Parse key=value pairs from the code block
+        gpt_output_dict = {}
+        for line in code_content.split('\n'):
+            if '=' in line and not line.strip().startswith('#'):
+                parts = line.split('=', 1)
+                if len(parts) == 2:
+                    key = parts[0].strip().strip('--')
+                    value = parts[1].strip().split('#')[0].strip()
+                    if key and value:
+                        gpt_output_dict[key] = value
+        
+        # Create a simple object that mimics the Pydantic response
+        class FallbackResponse:
+            def __init__(self, data_dict):
+                self.data = data_dict
+            
+            def model_dump(self):
+                return self.data
+        
+        return FallbackResponse(gpt_output_dict)

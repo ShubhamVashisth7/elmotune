@@ -57,21 +57,30 @@ def cleanup_options_file(gpt_options_text, prev_db_bench_args):
     - config_string: string containing the options file in the original format
     """
     
-    system_content = None
-    user_contents = ["Extract the different options that are being tweaked in the following text. Set the value to Null if the input does not provide it.\n\n" + gpt_options_text]
-    assistant_content = None
-    response = request_gpt_with_structured_output(system_content, user_contents, assistant_content, RocksDBOptions, 1.0)
+    # For Groq API, parse options directly without a second GPT call
+    from utils.constants import LLM_MODEL
+    if "llama" in LLM_MODEL.lower():
+        print("[OPS] Using direct parsing for Groq/Llama model")
+        gpt_output_dict = parse_gpt_text_to_dict(gpt_options_text)
+    else:
+        # Use structured output for OpenAI
+        system_content = None
+        user_contents = ["Extract the different options that are being tweaked in the following text. Set the value to Null if the input does not provide it.\n\n" + gpt_options_text]
+        assistant_content = None
+        response = request_gpt_with_structured_output(system_content, user_contents, assistant_content, RocksDBOptions, 1.0)
 
-    log_gpt_response(user_contents, str(response.model_dump()))
+        log_gpt_response(user_contents, str(response.model_dump()))
 
-    gpt_output_dict = {}
-    for key, value in response.model_dump().items():
-        if value is None:
-            continue
-        if len(value) > 1:
-            for k, v in value.items():
-                if v is not None:
-                    gpt_output_dict[k] = v
+        gpt_output_dict = {}
+        for key, value in response.model_dump().items():
+            if value is None:
+                continue
+            if isinstance(value, dict) and len(value) > 0:
+                for k, v in value.items():
+                    if v is not None:
+                        gpt_output_dict[k] = v
+            elif isinstance(value, str) and value:
+                gpt_output_dict[key] = value
 
     changed_value = {}
     clean_output_dict = parse_option_file_to_dict(open(f"{OPTIONS_FILE_DIR}").read())

@@ -4,7 +4,7 @@ from utils.system_operations.fio_runner import get_fio_result
 from options_files.ops_options_file import parse_option_file_to_dict, get_initial_options_file
 
 import rocksdb.subprocess_manager as spm
-from utils.utils import log_update, store_best_option_file, path_of_db, store_diff_options_list
+from utils.utils import log_update, store_best_option_file, path_of_db, store_diff_options_list, print_recommendations_table, log_run_to_csv
 from utils.system_operations.get_sys_info import system_info
 from gpt.prompts_generator import generate_option_file_with_gpt
 from trace_analyzer.analyzer import analyze_tracefile, generate_trace_model, save_model_as_json
@@ -70,6 +70,10 @@ def main():
         print("[MFN] Failed to benchmark with the initial options file. Exiting.")
         exit(1)
     else:
+        # Log baseline run to CSV
+        log_run_to_csv(output_folder_dir, iteration=None, throughput=benchmark_results.get('ops_per_sec'),
+                      avg_cpu=average_cpu_usage, avg_memory=average_memory_usage,
+                      config_dict=parse_option_file_to_dict(options), reasoning="baseline")
         # Run trace_analyzer
         trace_result = analyze_tracefile(db_path + "/tracefile")
 
@@ -109,6 +113,9 @@ def main():
                     print("[MFN] Failed to generate options file. Retrying. Retries left: ", gpt_query_count - 1)
                     continue
 
+                # Print recommendations table
+                print_recommendations_table(changed_value_dict, i)
+
                 # Parse output
                 is_error, benchmark_results, average_cpu_usage, average_memory_usage, new_options_file = spm.benchmark(
                     db_path, new_options_file, output_folder_dir, reasoning, changed_value_dict, iteration_count, benchmark_results, options_files, db_bench_args)
@@ -119,6 +126,12 @@ def main():
                     continue
                 else:
                     generated = True
+                    # Log main iteration run to CSV
+                    log_run_to_csv(output_folder_dir, iteration=i,
+                                  throughput=benchmark_results.get('ops_per_sec'),
+                                  avg_cpu=average_cpu_usage, avg_memory=average_memory_usage,
+                                  config_dict=parse_option_file_to_dict(new_options_file),
+                                  reasoning=reasoning[:100] if reasoning else "")
                     break
 
             if generated:

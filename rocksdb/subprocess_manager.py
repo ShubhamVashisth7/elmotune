@@ -50,9 +50,9 @@ def pre_tasks(database_path, run_count):
     )
 
     # update_log_file("[SPM] Waiting for 90 seconds to free up memory, IO and other resources")
-    print("[SPM] Waiting for 30 seconds to free up memory, IO and other resources")
-    # Give a 1.5 min delay for all the current memory/IO/etc to be freed
-    time.sleep(30)
+    print("[SPM] Waiting for 5 seconds to free up memory, IO and other resources")
+    # Give a delay for all the current memory/IO/etc to be freed
+    time.sleep(5)
 
 
 def generate_db_bench_command(db_bench_path, database_path, options, run_count, test_name, db_bench_extra_args=[]):
@@ -102,7 +102,7 @@ def generate_db_bench_command(db_bench_path, database_path, options, run_count, 
         if PRE_LOAD_DB_PATH == "":
             log_update("[SPM] Running fillrandom to load the database")
             print("[SPM] Running fillrandom to load the database")
-            tmp_runner = db_bench_command[:-3] + ["--num=50000000", "--benchmarks=fillrandom", "--max_background_jobs=8"]
+            tmp_runner = db_bench_command[:-3] + [f"--num={NUM_ENTRIES}", "--benchmarks=fillrandom", "--max_background_jobs=8"]
             tmp_proc = subprocess.run(tmp_runner, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False)
         new_db_bench = db_bench_command + ["--benchmarks=readrandom", "--use_existing_db", "--reads=5000000"]
         db_bench_command = new_db_bench
@@ -110,7 +110,7 @@ def generate_db_bench_command(db_bench_path, database_path, options, run_count, 
         if PRE_LOAD_DB_PATH == "":
             log_update("[SPM] Running fillrandom to load the database")
             print("[SPM] Running fillrandom to load the database")
-            tmp_runner = db_bench_command[:-3] + ["--num=50000000", "--benchmarks=fillrandom", "--key_size=48", "--value_size=43"]
+            tmp_runner = db_bench_command[:-3] + [f"--num={NUM_ENTRIES}", "--benchmarks=fillrandom", "--key_size=48", "--value_size=43"]
             tmp_proc = subprocess.run(tmp_runner, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False)
         new_db_bench = db_bench_command[:-1] + ["--benchmarks=mixgraph", "--use_existing_db", f"--duration={DURATION}", 
                                                 "--mix_get_ratio=0.83", "--mix_put_ratio=0.14", "--mix_seek_ratio=0.03", "--key_size=48",
@@ -293,7 +293,11 @@ def db_bench(db_bench_path, database_path, options, run_count, test_name, previo
         cgm.create_cgroup()
         cgm.set_cpu_limit(4)
         cgm.set_memory_limit(4*1024*1024*1024)
-        cgm.set_memory_swap_limit(4*1024*1024*1024)
+        try:
+            cgm.set_memory_swap_limit(4*1024*1024*1024)
+        except Exception as e:
+            print(f"[SPM] Warning: Could not set memory swap limit (may not be supported): {e}")
+            log_update(f"[SPM] Warning: Could not set memory swap limit (may not be supported): {e}")
 
         cgroup_monitor = CGroupMonitor("llm_cgroup")
         cgroup_monitor.start_monitor()
@@ -340,7 +344,7 @@ def benchmark(db_path, options, output_file_dir, reasoning, changed_value_dict, 
                 DB_BENCH_PATH, db_path, options, iteration_count, TEST_NAME, previous_results['ops_per_sec'], options_files, db_bench_args)
         else:
             output, average_cpu_usage, average_memory_usage, options, changed_value_dict = fine_tuning(
-                db_path, options, reasoning, changed_value_dict, previous_results['ops_per_sec'], options_files, db_bench_args)
+                db_path, options, reasoning, changed_value_dict, previous_results['ops_per_sec'], options_files, db_bench_args, iteration_count)
 
     # log_update(f"[SPM] Output: {output}")
     benchmark_results = parse_db_bench_output(output)
@@ -358,9 +362,10 @@ def benchmark(db_path, options, output_file_dir, reasoning, changed_value_dict, 
         store_db_bench_output(output_file_dir,
                               f"{ini_file_count}-incorrect_options.ini",
                               benchmark_results, options, reasoning, changed_value_dict)
-        # Restore previous options_file
-        with open(f"{OPTIONS_FILE_DIR}", "w") as f:
-            f.write(options_files[-1][0])
+        # Restore previous options_file if available
+        if options_files:
+            with open(f"{OPTIONS_FILE_DIR}", "w") as f:
+                f.write(options_files[-1][0])
 
         if bm_iter < ERROR_CORRECTION_COUNT:
             print(f"[SPM] Retrying the benchmark with error correction {bm_iter+1}/{ERROR_CORRECTION_COUNT}")

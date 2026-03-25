@@ -4,11 +4,12 @@ from gpt.fine_tuning_prompt import generate_fine_tuning_options
 from rocksdb.parse_db_bench_output import parse_db_bench_output
 from utils.constants import DB_BENCH_PATH, FINETUNE_ITERATION, OPTIONS_FILE_DIR, OUTPUT_PATH, TEST_NAME
 from utils.graph import plot_2axis, plot_finetune
-from utils.utils import log_update, store_db_bench_output
+from utils.utils import log_update, store_db_bench_output, log_run_to_csv
+from options_files.ops_options_file import parse_option_file_to_dict
 
 fine_tune_result = []
 
-def fine_tuning(database_path, options, reasoning, changed_value_dict, previous_throughput, options_files, db_bench_args=[]):
+def fine_tuning(database_path, options, reasoning, changed_value_dict, previous_throughput, options_files, db_bench_args=[], iteration_count=None):
     log_update("-"*50)
     log_update("[FNT] Start fine tuning")
     print("-"*50)
@@ -86,6 +87,13 @@ def fine_tuning(database_path, options, reasoning, changed_value_dict, previous_
         plot_2axis(*benchmark_results["ops_per_second_graph"],
                    f"Ops Per Second - {benchmark_results['ops_per_sec']}",
                    f"{output_file_dir}/ops_per_sec_{iter}.png")
+        
+        # Log fine-tuning iteration to CSV
+        log_run_to_csv(OUTPUT_PATH, iteration=iteration_count, fine_tune_iter=iter,
+                      throughput=benchmark_results.get('ops_per_sec'),
+                      avg_cpu=average_cpu_usage, avg_memory=average_memory_usage,
+                      config_dict=parse_option_file_to_dict(options),
+                      reasoning=reasons[:100] if reasons else "")
         
         fine_tuning_options.append((
             options,
