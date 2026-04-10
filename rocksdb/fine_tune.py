@@ -41,6 +41,12 @@ def fine_tuning(database_path, options, reasoning, changed_value_dict, previous_
                 f"Ops Per Second - {benchmark_results['ops_per_sec']}",
                 f"{output_file_dir}/ops_per_sec_0.png")
     
+    # Print initial fine-tuning result to console
+    print(f"[FNT] Initial fine tuning option (before refinement): {benchmark_results['data_speed']} "
+          f"{benchmark_results['data_speed_unit']} and {benchmark_results['ops_per_sec']} ops/sec")
+    log_update(f"[FNT] Initial fine tuning option: {benchmark_results['data_speed']} "
+               f"{benchmark_results['data_speed_unit']} and {benchmark_results['ops_per_sec']} ops/sec")
+    
     # Add initial options and throughput
     fine_tuning_options = [(
         options, 
@@ -88,6 +94,12 @@ def fine_tuning(database_path, options, reasoning, changed_value_dict, previous_
                    f"Ops Per Second - {benchmark_results['ops_per_sec']}",
                    f"{output_file_dir}/ops_per_sec_{iter}.png")
         
+        # Print result to console
+        print(f"[FNT] Fine tune iteration {iter} result: {benchmark_results['data_speed']} "
+              f"{benchmark_results['data_speed_unit']} and {benchmark_results['ops_per_sec']} ops/sec")
+        log_update(f"[FNT] Fine tune iteration {iter} result: {benchmark_results['data_speed']} "
+                   f"{benchmark_results['data_speed_unit']} and {benchmark_results['ops_per_sec']} ops/sec")
+        
         # Log fine-tuning iteration to CSV
         log_run_to_csv(OUTPUT_PATH, iteration=iteration_count, fine_tune_iter=iter,
                       throughput=benchmark_results.get('ops_per_sec'),
@@ -111,12 +123,16 @@ def fine_tuning(database_path, options, reasoning, changed_value_dict, previous_
         plot_finetune(fine_tune_result, f"Finetune OpsPerSec {TEST_NAME}", f"{OUTPUT_PATH}/Finetune_OpsPerSec.png")
 
     # Choose the best options
-    options, output, _, average_cpu_usage, average_memory_usage, _, changed_value_dict = max(
+    options, output, best_results, average_cpu_usage, average_memory_usage, _, changed_value_dict = max(
         fine_tuning_options, key=lambda x: x[2]["ops_per_sec"])
 
     log_update("[FNT] Fine tuning done")
+    log_update(f"[FNT] Best fine-tuning result: {best_results['data_speed']} {best_results['data_speed_unit']} "
+               f"and {best_results['ops_per_sec']} ops/sec")
     log_update("-"*50)
     print("[FNT] Fine tuning done")
+    print(f"[FNT] Best fine-tuning result: {best_results['data_speed']} {best_results['data_speed_unit']} "
+          f"and {best_results['ops_per_sec']} ops/sec")
     print("-"*50)
 
     return output, average_cpu_usage, average_memory_usage, options, changed_value_dict

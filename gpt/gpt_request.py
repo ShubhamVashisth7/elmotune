@@ -90,13 +90,6 @@ def request_gpt_rag(system_content, user_contents, assistant_content, temperatur
     response = rag_chain.invoke(inputs)
     answer = response.get("answer", "")
     
-    # Print raw response before parsing
-    print("\n" + "="*80)
-    print("[GPT] RAW RESPONSE FROM RAG (before parsing):")
-    print("="*80)
-    print(answer)
-    print("="*80 + "\n")
-    
     # Use for Logging the request 
     messages = [("system", system_content)]
     if assistant_content:
@@ -175,14 +168,6 @@ def request_gpt(system_content, user_contents, assistant_content, temperature):
 
     # Extract the assistant's reply
     assistant_reply = completion.choices[0].message.content
-    
-    # Print raw response before parsing
-    print("\n" + "="*80)
-    print("[GPT] RAW RESPONSE FROM GROQ (before parsing):")
-    print("="*80)
-    print(assistant_reply)
-    print("="*80 + "\n")
-    
     matches = re.match("([\s\S]*)```([\s\S]*)```([\s\S]*)", assistant_reply)
 
     # Log the request and response

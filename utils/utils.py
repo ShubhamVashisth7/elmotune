@@ -43,27 +43,6 @@ def log_gpt_response(prompt, response):
         f.write(json.dumps(prompt, indent=4) + "\n\n")
         f.write("Response:\n")
         f.write(response + "\n")
-    
-    # Print prompt to console
-    print("\n" + "="*80)
-    print("[GPT] PROMPT SENT TO LLM:")
-    print("="*80)
-    if isinstance(prompt, list):
-        for i, msg in enumerate(prompt):
-            if isinstance(msg, dict):
-                print(f"\n[{i}] Role: {msg.get('role', 'N/A')}")
-                print(f"    Content: {msg.get('content', 'N/A')[:200]}..." if len(str(msg.get('content', ''))) > 200 else f"    Content: {msg.get('content', 'N/A')}")
-            else:
-                print(f"\n[{i}] {str(msg)[:200]}..." if len(str(msg)) > 200 else f"[{i}] {str(msg)}")
-    else:
-        print(json.dumps(prompt, indent=2)[:1000])
-    
-    # Print raw response to console
-    print("\n" + "="*80)
-    print("[GPT] RAW RESPONSE FROM LLM:")
-    print("="*80)
-    print(response)
-    print("="*80 + "\n")
 
 
 # RECOMMENDATION TABLE PRINTER

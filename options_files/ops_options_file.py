@@ -37,8 +37,22 @@ def parse_gpt_text_to_dict(gpt_output_text):
                 if '{' not in parts[1].strip():
                     # filters options that are in the blacklist
                     if parts[0].strip() not in BLACKLIST:
-                        key, value = parts[0].strip().strip("--"), parts[1].strip().split('#')[0].strip()
-                        options_dict[key] = value
+                        key = parts[0].strip().strip("--")
+                        value = parts[1].strip().split('#')[0].strip()
+                        
+                        # Strip arrows and explanations (e.g., "1073741824 -> 2147483648 (doubled to 2GB)")
+                        # Take the value AFTER the arrow if it exists, otherwise use the original
+                        if '->' in value:
+                            # Extract the value after the arrow (the target value)
+                            value = value.split('->')[1].strip()
+                        
+                        # Remove parenthetical explanations (e.g., "(doubled to 2GB)")
+                        if '(' in value:
+                            value = value.split('(')[0].strip()
+                        
+                        # Only keep numeric values, skip if empty after cleaning
+                        if value and not value.startswith('{'):
+                            options_dict[key] = value
 
     return options_dict
 
